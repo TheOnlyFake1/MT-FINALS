@@ -1,36 +1,305 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10392f"><link rel="icon" href="data:,">
-  <title>Photo detector</title><link rel="stylesheet" href="/style.css">
-  <script defer src="/vendor/ort.wasm.min.js"></script>
-  <script defer src="/detector.js"></script><script defer src="/app.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Three-Model Object Detection System</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/vendor/ort.wasm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <header><div class="mast"><span class="mark" aria-hidden="true">▣</span><span>Computer vision lab</span></div></header>
-  <main>
-    <h1>Photo detector</h1>
-    <p class="intro">Select a photo to locate objects and read their confidence scores.</p>
-    <div class="workbench">
-      <section class="tools" aria-label="Image and detector controls">
-        <label for="detector">Detector</label><select id="detector" disabled></select>
-        <label for="photo">Your photo</label>
-        <input type="file" id="photo" accept="image/jpeg,image/png,image/webp">
-        <p class="small" id="file-name">JPG, PNG or WebP</p>
-        <p class="label">Try a sample</p>
-        <div id="samples" class="samples"></div>
-        <label for="confidence" class="threshold">Confidence threshold <output id="threshold">25%</output></label>
-        <input type="range" id="confidence" min="5" max="95" step="5" value="25">
-        <button id="detect" class="primary" disabled>Detect objects</button>
-        <p class="status" id="status" role="status" aria-live="polite">Loading detectors…</p>
-      </section>
-      <section class="viewer" aria-label="Preview and detections">
-        <div class="preview" id="preview"><p id="empty">Your photo will appear here.</p><canvas id="result" hidden aria-label="Photo with detection boxes"></canvas></div>
-        <div class="results"><div class="result-heading"><h2>Detections</h2><span id="count">0 objects</span></div><ul id="list"></ul></div>
-      </section>
+  <div id="auth-screen" class="auth-wrap">
+    <div class="auth-card">
+      <h1>Object Detection Portal</h1>
+      <p class="muted">YOLO11n · Guitar, Battery &amp; Box Detectors</p>
+      <div class="auth-tabs">
+        <button id="tab-login" class="btn-tab active" type="button">Log In</button>
+        <button id="tab-register" class="btn-tab" type="button">Register</button>
+      </div>
+      <form id="auth-form">
+        <div id="name-group" class="field hidden">
+          <label for="auth-name">Full Name</label>
+          <input id="auth-name" type="text" placeholder="Juan Dela Cruz" />
+        </div>
+        <div class="field">
+          <label for="auth-email">Email</label>
+          <input id="auth-email" type="email" required placeholder="you@example.com" />
+        </div>
+        <div class="field">
+          <label for="auth-password">Password</label>
+          <input id="auth-password" type="password" required minlength="6" placeholder="Min. 6 characters" />
+        </div>
+        <button id="auth-submit" class="btn primary full" type="submit">Log In</button>
+      </form>
+      <p id="auth-msg" class="msg"></p>
+      <p class="muted small">Repo: <a href="https://github.com/TheOnlyFake1/ML-MT-FINALS" target="_blank" rel="noopener">TheOnlyFake1/ML-MT-FINALS</a></p>
     </div>
-    <footer>Photos are processed in this browser.<a href="/credits.html">Photo and software credits</a></footer>
-  </main>
+  </div>
+
+  <div id="app-shell" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <strong>Object Detection Portal</strong>
+        <span class="badge" id="role-badge">user</span>
+      </div>
+      <nav class="nav" id="main-nav">
+        <button data-view="dashboard" class="nav-btn active">Dashboard</button>
+        <button data-view="detect" class="nav-btn">Detect</button>
+        <button data-view="history" class="nav-btn">History</button>
+        <button data-view="analytics" class="nav-btn">Analytics</button>
+        <button data-view="performance" class="nav-btn">Performance</button>
+        <button data-view="models" class="nav-btn">Model Info</button>
+        <button data-view="admin" class="nav-btn hidden" id="nav-admin">Users</button>
+      </nav>
+      <div class="user-bar">
+        <span id="user-email" class="small muted"></span>
+        <button id="btn-logout" class="btn ghost small">Log Out</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="global-alert" class="alert hidden"></div>
+
+      <section id="view-dashboard" class="view">
+        <h1>Dashboard</h1>
+        <div class="kpi-grid">
+          <div class="card kpi"><span class="muted">Active Models</span><strong id="kpi-models">3</strong></div>
+          <div class="card kpi"><span class="muted">Saved Detections</span><strong id="kpi-runs">0</strong></div>
+          <div class="card kpi"><span class="muted">Objects Found</span><strong id="kpi-objects">0</strong></div>
+          <div class="card kpi"><span class="muted">Avg Inference</span><strong id="kpi-time">0 ms</strong></div>
+        </div>
+        <div class="card">
+          <h3>Available Detectors</h3>
+          <div id="dash-models" class="model-grid"></div>
+        </div>
+        <div class="card">
+          <h3>Recent Saved Detections</h3>
+          <div id="dash-recent" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <section id="view-detect" class="view hidden">
+        <h1>Object Detection</h1>
+        <div class="detect-layout">
+          <div class="card controls">
+            <div class="field">
+              <label for="model-select">Model Selection</label>
+              <select id="model-select"></select>
+            </div>
+            <div class="field">
+              <label for="mode-select">Detection Mode</label>
+              <select id="mode-select">
+                <option value="upload">Single Image Upload</option>
+                <option value="batch">Multiple Image Batch</option>
+                <option value="camera">Real-Time Camera</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="threshold-slider">Confidence Threshold: <strong id="threshold-val">25%</strong></label>
+              <input id="threshold-slider" type="range" min="5" max="95" value="25" />
+            </div>
+
+            <div id="panel-upload" class="mode-panel">
+              <div class="field">
+                <label for="single-file">Choose Image (JPG, PNG, WebP)</label>
+                <input id="single-file" type="file" accept="image/jpeg,image/png,image/webp" />
+              </div>
+              <button id="btn-run-single" class="btn primary full" type="button">Detect Objects</button>
+            </div>
+
+            <div id="panel-batch" class="mode-panel hidden">
+              <div class="field">
+                <label for="batch-files">Choose 2+ Images</label>
+                <input id="batch-files" type="file" accept="image/jpeg,image/png,image/webp" multiple />
+              </div>
+              <button id="btn-run-batch" class="btn primary full" type="button">Run Batch Detection</button>
+            </div>
+
+            <div id="panel-camera" class="mode-panel hidden">
+              <div class="btn-row">
+                <button id="btn-cam-start" class="btn primary" type="button">Start Camera</button>
+                <button id="btn-cam-stop" class="btn ghost" type="button" disabled>Stop</button>
+                <button id="btn-cam-save" class="btn ghost" type="button" disabled>Save Frame</button>
+              </div>
+              <p class="small muted">Runs live in your browser using ONNX Runtime Web.</p>
+            </div>
+
+            <p id="detect-status" class="msg"></p>
+            <div class="meta-row">
+              <span>Inference time: <strong id="inference-ms">—</strong></span>
+              <span>Objects: <strong id="object-total">0</strong></span>
+            </div>
+            <p class="tiny muted">Timing measures client-side preprocessing + ONNX inference + NMS (excludes model download/network).</p>
+            <div id="class-counts" class="pill-row"></div>
+            <div class="btn-row" id="single-actions">
+              <button id="btn-download-png" class="btn ghost" type="button" disabled>Download PNG</button>
+              <button id="btn-open-feedback" class="btn ghost" type="button" disabled>Report Error</button>
+            </div>
+          </div>
+
+          <div class="card stage">
+            <div id="no-object-banner" class="alert warn hidden">No object detected above the selected confidence threshold.</div>
+            <div id="single-stage">
+              <canvas id="result-canvas"></canvas>
+              <video id="camera-video" class="hidden" playsinline muted></video>
+            </div>
+            <div id="batch-results" class="batch-grid hidden"></div>
+            <div id="box-list" class="box-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-history" class="view hidden">
+        <div class="section-head">
+          <h1>Detection History</h1>
+          <div class="btn-row">
+            <button id="btn-export-csv" class="btn ghost" type="button">Export CSV</button>
+            <button id="btn-print-pdf" class="btn ghost" type="button">Print / Save PDF</button>
+          </div>
+        </div>
+        <div class="card filters">
+          <input id="filter-search" type="search" placeholder="Search image name..." />
+          <select id="filter-model">
+            <option value="">All Models</option>
+            <option value="guitar">Guitar</option>
+            <option value="battery">Battery</option>
+            <option value="box">Box</option>
+            <option value="all">All Listed</option>
+          </select>
+          <select id="filter-class">
+            <option value="">All Classes</option>
+            <option value="guitar">guitar</option>
+            <option value="battery">battery</option>
+            <option value="box">box</option>
+          </select>
+          <input id="filter-date" type="date" />
+          <button id="btn-refresh-history" class="btn primary" type="button">Filter</button>
+        </div>
+        <div class="card table-wrap">
+          <table id="history-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Model</th>
+                <th>Source</th>
+                <th>Image</th>
+                <th>Threshold</th>
+                <th>Objects</th>
+                <th>Time (ms)</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="view-analytics" class="view hidden">
+        <h1>Detection Analytics</h1>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Runs by Model</h3>
+            <div id="chart-models" class="bar-chart"></div>
+          </div>
+          <div class="card">
+            <h3>Objects Detected by Class</h3>
+            <div id="chart-classes" class="bar-chart"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Feedback Summary</h3>
+          <div id="chart-feedback" class="bar-chart"></div>
+        </div>
+      </section>
+
+      <section id="view-performance" class="view hidden">
+        <h1>Model Performance Dashboard</h1>
+        <p class="muted">Held-out test set evaluation metrics (update <code>MODEL_METRICS</code> in <code>public/app.js</code> with your final <code>eval_guitar</code>, <code>eval_battery</code>, and <code>eval_box</code> outputs).</p>
+        <div class="card table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Precision</th>
+                <th>Recall</th>
+                <th>F1-Score</th>
+                <th>mAP@0.50</th>
+                <th>mAP@0.50–0.95</th>
+              </tr>
+            </thead>
+            <tbody id="perf-body"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>mAP@0.50 Comparison</h3>
+          <div id="perf-bars" class="bar-chart"></div>
+        </div>
+      </section>
+
+      <section id="view-models" class="view hidden">
+        <h1>Model Information</h1>
+        <div id="model-info-grid" class="model-grid"></div>
+        <div class="card">
+          <h3>Deployment &amp; Repository</h3>
+          <p>Source code and version history: <a href="https://github.com/TheOnlyFake1/ML-MT-FINALS" target="_blank" rel="noopener">github.com/TheOnlyFake1/ML-MT-FINALS</a></p>
+          <p class="muted small">All three models run locally in your browser via ONNX Runtime Web (WASM, FP32, fixed 320×320 input).</p>
+        </div>
+      </section>
+
+      <section id="view-admin" class="view hidden">
+        <h1>User Management (Admin)</h1>
+        <div id="admin-denied" class="alert hidden">Access denied. Administrator role required.</div>
+        <div id="admin-content" class="card table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Joined</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Three-Model Object Detection Website · YOLO11n + ONNX Runtime Web + Supabase + Vercel</span>
+      <a href="/credits.html">Credits</a>
+    </footer>
+  </div>
+
+  <div id="feedback-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Report Incorrect Detection</h3>
+      <form id="feedback-form">
+        <input type="hidden" id="fb-detection-id" />
+        <div class="field">
+          <label for="fb-type">Issue Type</label>
+          <select id="fb-type" required>
+            <option value="wrong_label">Wrong Label</option>
+            <option value="false_positive">False Positive</option>
+            <option value="missed_object">Missed Object</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fb-notes">Notes</label>
+          <textarea id="fb-notes" rows="3" required placeholder="Describe what was wrong..."></textarea>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" type="submit">Submit Feedback</button>
+          <button id="btn-fb-close" class="btn ghost" type="button">Cancel</button>
+        </div>
+      </form>
+      <p id="fb-msg" class="msg"></p>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
 </body>
 </html>
