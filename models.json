@@ -1,0 +1,29 @@
+[
+  {
+    "id": "guitar",
+    "title": "Guitar",
+    "file": "/models/guitar.onnx",
+    "size": 320,
+    "labels": [
+      "guitar"
+    ]
+  },
+  {
+    "id": "battery",
+    "title": "Battery",
+    "file": "/models/battery.onnx",
+    "size": 320,
+    "labels": [
+      "battery"
+    ]
+  },
+  {
+    "id": "box",
+    "title": "Box",
+    "file": "/models/box.onnx",
+    "size": 320,
+    "labels": [
+      "box"
+    ]
+  }
+]
